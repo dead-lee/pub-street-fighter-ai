@@ -19,7 +19,6 @@ from main.buttons import (
     BUTTON_LEFT,
     BUTTON_RIGHT,
     BUTTON_UP,
-    BUTTON_Y,
     BUTTON_Z,
     _blank_action,
 )
@@ -29,9 +28,10 @@ class BonusRoutine:
     """三关 bonus 的固定套路。不看模型，只看分数有没有还在涨、人站在哪。
 
     砸汽车：左边贴身一记重腿。龙和肯贴得很近时这一脚自己打两段，
-    接着重拳升龙翻过车顶落到右边，上半截用重踢，底盘蹲着打。
-    打砖墙：一能打中就重拳升龙，先上到左侧高处，把还能打中的重腿踢完。
-    再走到右边地面踢。半路和多出来的那一脚都没伤害，不出。
+    接着重拳升龙翻过车顶落到右边。右边仍是朝车的重腿，踢到第 11 脚站稳，
+    下一击换成重拳升龙。
+    打砖墙：一能打中就重拳升龙，先上到左侧高处，把还能打中的重腿踢完，
+    再走到右边踢三脚，贴墙接着重腿。站着能出招的第 6 脚换成重拳升龙。
     滚木桶不走这里，连续闯关用和三份存档同一套规则。
     """
 
@@ -50,6 +50,11 @@ class BonusRoutine:
         self.prev_x = None
         self.still = 0
         self.crossed = False
+        # 朝左的重腿数到第几脚。站稳才算一脚，最后一脚的位置改出重升龙。
+        self.done_kicks = 0
+        self.kick_busy = False
+        self.finish_mode = "kick"
+        self.punch_frame = 0
 
     def action(self, stage, info, screen=None):
         """返回这一帧的 12 键。人还没站到场上时什么都不按。
@@ -122,11 +127,8 @@ class BonusRoutine:
             return self._car_shory()
         if self.phase == 2:
             return self._car_to_right(info)
-        if self.phase == 3:
-            # 落到右边以后，重踢能打到上半截。站着打，底盘还在。
-            return self._mash(info, BUTTON_C, period=22, quiet=80, crouch=False, cap=1100)
-        # 上半截烂掉以后站立踢够不着底盘，要蹲下去。
-        return self._mash(info, BUTTON_Y, period=16, quiet=80, crouch=True, cap=1200)
+        # 右边朝车仍是重腿。第 11 脚站稳后，下一击是重升龙，不再踢。
+        return self._car_left_kicks(info)
 
     def _car_kicks(self):
         """贴身一记重腿。龙和肯贴着车时这一脚自己打两段，不用再补第二脚。
@@ -189,6 +191,39 @@ class BonusRoutine:
         action[BUTTON_LEFT] = 1
         return action
 
+    def _car_left_kicks(self, info):
+        """落到右边以后朝车重腿。22 帧一轮，和原来的连踢一样。
+
+        这种踢法每三轮才回到站立一次，一共站稳 11 脚。再踢人就停在后摇里，
+        升龙按不出来。第 11 脚站稳的这一帧直接出重升龙，把车打烂。
+        """
+        y = int(info.get("agent_y", 192))
+        status = int(info.get("agent_status", 0))
+        if self.finish_mode == "done":
+            return _blank_action()
+        if self.finish_mode == "dp":
+            t = self.punch_frame
+            self.punch_frame += 1
+            if t < 8:
+                return self._brick_dp_frame(t, BUTTON_LEFT)
+            self.finish_mode = "done"
+            return _blank_action()
+        if status == 512 and y >= 190 and self.kick_busy:
+            self.done_kicks += 1
+            self.kick_busy = False
+            if self.done_kicks >= 11:
+                self.finish_mode = "dp"
+                self.punch_frame = 0
+                return self._brick_dp_frame(0, BUTTON_LEFT)
+        t = self.phase_frame
+        self.phase_frame += 1
+        action = _blank_action()
+        if t % 22 < 2:
+            action[BUTTON_C] = 1
+            if t % 22 == 0:
+                self.kick_busy = True
+        return action
+
     def _car_to_right_step(self):
         """升龙的最后一帧直接接上往右走，避免空一帧从车顶掉回去。"""
         self.phase_frame = 1
@@ -212,7 +247,7 @@ class BonusRoutine:
         if self.phase == 4:
             # 先转向面对砖墙，再踢出二段。
             return self._brick_right_kicks()
-        # 还没拆完就再朝砖堆升龙贴近，然后继续重腿。
+        # 贴墙接着重腿。站着的第 6 脚换成重升龙。
         return self._brick_close_in(info)
 
     def _brick_kick_frame(self, t):
@@ -345,18 +380,30 @@ class BonusRoutine:
             return action
         kick_t = t - 10
         if kick_t >= 3 * 70:
-            # 第四脚是空的。剩下的砖再贴过去打。
+            # 第四脚是空的。剩下的砖贴过去用重腿打，最后一脚改升龙。
             self._begin_phase(5)
             self.still = 1
             return _blank_action()
         return self._brick_kick_frame(kick_t % 70)
 
     def _brick_close_in(self, info):
-        """右边三脚之后接着踢。踢空了就朝砖跳过去，不升龙。升龙这段打不中。"""
+        """右边三脚之后接着重腿。踢空了就朝砖跳近。第 6 脚人是站着的，这一脚改重升龙。
+
+        再往后的脚人已经离开站立，升龙按不出来，墙也会被那几脚里的重腿拆掉。
+        """
         y = int(info.get("agent_y", 192))
+        status = int(info.get("agent_status", 0))
+        if self.finish_mode == "done":
+            return _blank_action()
+        if self.finish_mode == "dp":
+            t = self.punch_frame
+            self.punch_frame += 1
+            if t < 8:
+                return self._brick_dp_frame(t, BUTTON_LEFT)
+            self.finish_mode = "done"
+            return _blank_action()
         x = int(info.get("agent_x", 0))
         if not self.saw_score:
-            # 刚换到这一段时人已经贴着砖，先踢。踢空之后 still 被置上，才去移位。
             if self.still == 0:
                 self.saw_score = True
                 self.prev_score = int(info.get("score", 0))
@@ -364,6 +411,12 @@ class BonusRoutine:
             else:
                 return self._brick_step_closer(info, x, y)
         t = self.phase_frame
+        if t == 0:
+            self.done_kicks += 1
+            if self.done_kicks > 5 and status == 512:
+                self.finish_mode = "dp"
+                self.punch_frame = 0
+                return self._brick_dp_frame(0, BUTTON_LEFT)
         self.phase_frame += 1
         if t >= 70:
             score = int(info.get("score", 0))
@@ -381,7 +434,7 @@ class BonusRoutine:
         return self._brick_kick_frame(t)
 
     def _brick_step_closer(self, info, x, y):
-        """离砖还远就朝砖跳上矮台。重旋风腿和升龙过去都不上分，跳更短。"""
+        """离砖还远就朝砖跳上矮台。重腿落到台上才又打得中。"""
         t = self.phase_frame
         far = x > 318
         status = int(info.get("agent_status", 0))
@@ -389,7 +442,6 @@ class BonusRoutine:
             if t < 2:
                 self.phase_frame += 1
                 action = _blank_action()
-                # 朝砖的方向跳。落到 y=164 左右的矮台上，重腿又能打出二段。
                 action[BUTTON_LEFT] = 1
                 action[BUTTON_UP] = 1
                 return action
@@ -402,7 +454,6 @@ class BonusRoutine:
                 self.prev_score = int(info.get("score", 0))
                 self.crossed = False
             return _blank_action()
-        # 近处空踢说明差一点点。按住朝砖的方向几帧，比再升一次龙省时间。
         if t < 8:
             self.phase_frame += 1
             action = _blank_action()

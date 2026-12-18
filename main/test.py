@@ -70,6 +70,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
     parser.add_argument("--torch-threads", type=int, default=1)
+    parser.add_argument("--barrel-ram", action="store_true",
+                        help="Use read-only barrel coordinates in continuous arcade mode.")
     parser.add_argument("--no-render", action="store_true")
     parser.add_argument("--speed", type=float, default=SPEED)
     parser.add_argument(
@@ -136,13 +138,14 @@ def play_match(env, model: PPO, obs):
 
 def play_continuous_arcade_run(model: PPO, rendering: bool,
                                render_skip: int, realtime: bool = False,
-                               record_path: Path | None = None) -> tuple[int, bool]:
+                               record_path: Path | None = None, *, barrel_ram=False) -> tuple[int, bool]:
     """从第 1 关存档打起，之后都靠游戏自己换对手，不再读档。
 
     不在第 12 场结束。木桶、四大天王和结局都在后面。
     窗口一直开着，直到用户按 Esc 或把窗口关掉。录像也在这时才收好。
     """
     env = make_level_env(1, False, rendering, render_skip, realtime, record_path)
+    env.env.barrel_ram = barrel_ram
     victories = 0
     run_complete = False
     try:
@@ -222,7 +225,7 @@ def main() -> None:
         print(f"\n=== {pass_name} {episode}/{args.episodes} ===")
         if not args.load_level_saves:
             victories, run_complete = play_continuous_arcade_run(
-                model, rendering, render_skip, args.realtime, args.record
+                model, rendering, render_skip, args.realtime, args.record, barrel_ram=args.barrel_ram
             )
             total_victories += victories
             # 输掉的那一关也算进分母，所以没打完时分母是胜场再加 1。

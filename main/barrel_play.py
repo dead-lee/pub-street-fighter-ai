@@ -465,6 +465,19 @@ class BarrelBonusWrapper(SFighterCustomWrapper):
         return 0.0
 
     def _sample_tracks(self, info):
+        if getattr(self, "ram_rule", False):
+            from main.barrel_ram import attack_height, read_tracks
+            ax = int(info["agent_x"])
+            self._body_x = ax - 132
+            self._rx = 73 + (ax - 205) * (10 / 15.0)
+            self._since_sample = 0
+            ram = self.env.unwrapped.get_ram()
+            self._ram_min_y = attack_height(ram)
+            self._tracks = read_tracks(ram)
+            return
+        self._sample_vision_tracks(info)
+
+    def _sample_vision_tracks(self, info):
         """隔几帧看一次桶。往下掉的和贴地横滚的都留下。
 
         某一拍网络没再报出这个点，正在掉或正在滚的多留两拍，其余的下一拍就丢掉。
@@ -714,14 +727,16 @@ class BarrelBonusWrapper(SFighterCustomWrapper):
                 return dp_toward(aim)
             # 这只桶已经不在，按当前最下面的桶重判。
             self._roll_pending = None
+        # RAM 在桶刚离开滑槽时就能读到它，过早升龙会在接触前收招。
+        min_y = self._ram_min_y if getattr(self, "ram_rule", False) else BARREL_Y_LO
         barrels = []
         for track in self._tracks:
             x = float(track["x"])
             y = float(track["y"])
             # X、Y 超出配置的上下限就不进候选。
-            if not (BARREL_X_LO <= x <= BARREL_X_HI and BARREL_Y_LO <= y <= BARREL_Y_HI):
+            if not (BARREL_X_LO <= x <= BARREL_X_HI and min_y <= y <= BARREL_Y_HI):
                 continue
-            if int(track.get("samples", 0)) < BARREL_MIN_SAMPLES:
+            if not getattr(self, "ram_rule", False) and int(track.get("samples", 0)) < BARREL_MIN_SAMPLES:
                 continue
             barrels.append(track)
         if barrels:

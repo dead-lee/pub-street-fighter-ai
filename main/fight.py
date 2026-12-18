@@ -255,6 +255,7 @@ class SFighterCustomWrapper(gym.Wrapper):
         # 出招循环走规则自己的 step。画图仍用这场闯关的窗口，避免再开一块屏幕、再占一次声卡。
         player.render_enabled = self.render_enabled
         player.render_game = self.render_game
+        player.ram_rule = getattr(self, "barrel_ram", False)
         player.begin_live()
         info = self.env.unwrapped.data.lookup_all()
         done = False

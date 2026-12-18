@@ -114,9 +114,9 @@ python -m main.test --episodes 1 --no-load-level-saves --realtime --record ~/Des
 | --- | --- |
 | 砸汽车 | 固定按键，可以打到 PERFECT |
 | 打砖墙 | 固定按键。存档上得分 544300 |
-| 滚木桶 | 和三份实战存档同一套规则。两段识别确认整桶后用轻升龙打。`Live01`、`Live02`、`Live03` 加分 63000、63300、62700 |
+| 滚木桶 | 默认视觉识别，可用 `--barrel-ram` 切换到只读坐标。详见[回放结果](docs/barrel.md)。 |
 
-木桶关不读存档，也不交给对战模型。整屏先找出桶心，再确认是整桶，然后用轻升龙打。三份站着开打的存档和连续闯关用的是同一套打法。
+连续闯关进入木桶关时不读档。默认通过画面识别木桶，用升龙或波动拳攻击。运行 `python -m main.test --no-load-level-saves --barrel-ram --realtime` 可试用只读模拟器坐标和分阶段出招。对战模型仍只接收画面。用 `python -m main.barrel_eval --mode ram` 复测三份 Live 存档。
 
 常用测试参数如下：
 

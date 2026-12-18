@@ -216,6 +216,7 @@ class SFighterCustomWrapper(gym.Wrapper):
                 self.elapsed_steps = 0
                 self.agent_wins = 0
                 self.enemy_wins = 0
+                self._match_decided = False
                 self.waiting_for_next_round = False
                 self._motion_frames = collections.deque(maxlen=5)
                 obs = self._process_frame(obs)
